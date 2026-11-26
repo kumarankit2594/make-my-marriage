@@ -1,1 +1,71 @@
 @import "tailwindcss";
+
+@theme {
+  --color-ivory: #f8f9f7;
+  --color-sage: #e8efeb;
+  --color-teal: #165b5a;
+  --color-teal-hover: #124b4a;
+  --color-ink: #121d26;
+  --color-muted: #505a57;
+  --color-line: #d8e1dd;
+  --color-panel: #f0f5fd;
+  --color-panel-line: #dce6f3;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
+  --font-display: var(--font-dm-serif), Georgia, serif;
+}
+
+@layer base {
+  body {
+    @apply bg-ivory font-sans text-ink antialiased;
+  }
+
+  :where(a, button):focus-visible {
+    @apply outline-2 outline-offset-4 outline-teal;
+  }
+
+  button {
+    @apply cursor-pointer;
+  }
+
+  main[id],
+  main [id] {
+    @apply scroll-mt-52 min-[24rem]:scroll-mt-40 md:scroll-mt-32 lg:scroll-mt-24;
+  }
+}
+
+@layer components {
+  .page-width {
+    @apply mx-auto max-w-[90rem] px-5 sm:px-8;
+  }
+
+  .primary-action {
+    @apply inline-flex items-center justify-center rounded-lg bg-teal text-sm font-semibold text-white hover:bg-teal-hover;
+  }
+
+  .section-heading {
+    @apply font-display text-[clamp(2rem,4vw,2.75rem)] leading-tight tracking-tight;
+  }
+
+  .preview-panel {
+    @apply min-w-0 rounded-xl border border-panel-line p-3.5;
+  }
+
+  .attendance-meter {
+    @apply block h-2 w-full;
+  }
+
+  .attendance-meter::-webkit-meter-bar {
+    @apply rounded-full border-0 bg-white;
+  }
+
+  .attendance-meter::-webkit-meter-optimum-value {
+    @apply rounded-full bg-teal;
+  }
+
+  .attendance-meter::-moz-meter-bar {
+    @apply rounded-full bg-teal;
+  }
+}
