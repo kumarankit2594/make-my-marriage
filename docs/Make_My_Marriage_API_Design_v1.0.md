@@ -174,14 +174,14 @@ sequenceDiagram
 
 | Method + path (relative to `/api/v1`) | Behavior | Access |
 | --- | --- | --- |
-| POST `/auth/login` | Verify email/password; create database session; set secure cookie | Public, throttled |
+| POST `/auth/login` | Verify email/password or create a first-time account when `createIfMissing` is true; create database session; set secure cookie | Public, throttled |
 | POST `/auth/logout` | Revoke current session; clear cookie | Authenticated |
 | GET `/auth/me` | Return current principal and accessible wedding memberships (safe fields) | Authenticated |
 | POST `/auth/password-reset/request` | Generic accepted response; email one-time recovery link | Public, throttled |
 | POST `/auth/password-reset/confirm` | Consume reset proof; set Argon2id hash; revoke prior sessions | Validated reset token |
 | POST `/auth/invites/accept` | Accept a membership invitation; set initial password or join existing account | Single-use verified invite |
 
-**Contract notes.** First admin is bootstrapped by an operator-controlled setup script, not a public unauthenticated create-admin API. Send invite links only to controlled/verified email destinations. Password-reset email provider is to be selected before deploying real users.
+**Contract notes.** The browser opts into account creation with `createIfMissing: true`. New accounts require a password of at least 12 characters and can create their own wedding. Membership in an existing wedding requires an invitation. Operators can also provision accounts using the setup script. Send invite links only to controlled/verified email destinations. Password-reset email provider is to be selected before deploying real users.
 
 ### Guest OTP and invitation-scoped session
 

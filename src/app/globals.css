@@ -22,7 +22,7 @@
     @apply bg-ivory font-sans text-ink antialiased;
   }
 
-  :where(a, button):focus-visible {
+  :where(a, button, input, select):focus-visible {
     @apply outline-2 outline-offset-4 outline-teal;
   }
 
@@ -43,6 +43,14 @@
 
   .primary-action {
     @apply inline-flex items-center justify-center rounded-lg bg-teal text-sm font-semibold text-white hover:bg-teal-hover;
+  }
+
+  .form-field {
+    @apply flex flex-col gap-1.5 text-sm font-semibold;
+  }
+
+  .form-field :where(input, select) {
+    @apply min-h-11 w-full min-w-0 rounded-lg border border-line bg-white px-3 text-base font-normal text-ink;
   }
 
   .section-heading {

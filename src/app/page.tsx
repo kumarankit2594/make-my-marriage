@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import DashboardPreview from "./dashboard-preview";
 import weddingPhoto from "./wedding-hero.jpg";
@@ -64,8 +65,8 @@ function Wordmark() {
   );
 }
 
-function SignInButton({ className }: { className: string }) {
-  return <button type="button" popoverTarget="family-sign-in" aria-haspopup="dialog" className={className}>Family Sign In</button>;
+function SignInLink({ className }: { className: string }) {
+  return <Link href="/sign-in" className={className}>Family Sign In</Link>;
 }
 
 function Notice({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -94,7 +95,7 @@ export default function Home() {
           </nav>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
             <button type="button" popoverTarget="guest-portal" aria-haspopup="dialog" className="min-h-11 rounded-lg px-2 text-sm font-semibold text-teal hover:bg-sage">Guest Portal</button>
-            <SignInButton className="primary-action min-h-11 px-3 sm:px-4" />
+            <SignInLink className="primary-action min-h-11 px-3 sm:px-4" />
           </div>
         </div>
       </header>
@@ -112,7 +113,7 @@ export default function Home() {
               From managing guests and planning ceremonies to coordinating vendors and tracking expenses, Make My Marriage brings every wedding detail together in one shared workspace.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <SignInButton className="primary-action min-h-12 px-5" />
+              <SignInLink className="primary-action min-h-12 px-5" />
               <a href="#features" className="inline-flex min-h-12 items-center justify-center rounded-lg border border-line px-5 text-sm font-semibold text-teal hover:bg-sage">Explore Features</a>
             </div>
             <p className="mt-4 text-sm leading-relaxed text-muted">Invited guests, open the link sent by your hosts.</p>
@@ -234,7 +235,7 @@ export default function Home() {
         <section aria-labelledby="sign-in-cta" className="bg-teal text-white">
           <div className="page-width py-12 text-center sm:py-16">
             <h2 id="sign-in-cta" className="section-heading mx-auto max-w-2xl">Your Beautiful Celebration Starts With Better Planning.</h2>
-            <SignInButton className="mt-6 inline-flex min-h-12 items-center justify-center rounded-lg bg-white px-6 text-sm font-bold text-teal outline-white hover:bg-sage" />
+            <SignInLink className="mt-6 inline-flex min-h-12 items-center justify-center rounded-lg bg-white px-6 text-sm font-bold text-teal outline-white hover:bg-sage" />
           </div>
         </section>
       </main>
@@ -245,14 +246,13 @@ export default function Home() {
           <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold text-teal">
             <a href="#features" className="hover:underline">Features</a>
             <a href="#how-it-works" className="hover:underline">How It Works</a>
-            <SignInButton className="hover:underline" />
+            <SignInLink className="hover:underline" />
             <button type="button" popoverTarget="guest-portal" aria-haspopup="dialog" className="hover:underline">Guest help</button>
           </nav>
         </div>
         <div className="border-t border-panel-line"><div className="page-width py-5 text-sm text-muted">Make My Marriage · Every Detail. One Beautiful Celebration.</div></div>
       </footer>
 
-      <Notice id="family-sign-in" title="Family Sign In">Email and password sign-in for wedding admins and family organizers is coming soon.</Notice>
       <Notice id="guest-portal" title="Guest Portal">Open the invitation link sent by your hosts to find your wedding. If you can’t find it, ask them to resend it.</Notice>
     </>
   );

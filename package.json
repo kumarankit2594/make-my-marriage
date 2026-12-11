@@ -10,12 +10,19 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "db:prepare": "node --conditions=react-server --env-file-if-exists=.env.local --import tsx scripts/database.ts prepare",
+    "db:create-organizer": "node --conditions=react-server --env-file-if-exists=.env.local --import tsx scripts/database.ts create-organizer"
   },
   "dependencies": {
+    "argon2": "^0.45.2",
+    "mongoose": "^9.13.1",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10",
@@ -26,9 +33,12 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "mongodb-memory-server-core": "^11.4.0",
     "postcss": "^8",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5.5.0",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
   }
 }

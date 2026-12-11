@@ -266,7 +266,7 @@ sequenceDiagram
 - Create a cryptographically random, high-entropy session token; store only its SHA-256 digest in MongoDB, not the raw value. Cookie carries the opaque token and uses `HttpOnly`, `Secure` in deployed environments, and `SameSite=Lax` (tighten if feasible). Use narrow cookie path and sensible expiration; regenerate at login and privilege changes.
 - Server-side session lookup must verify expiry, revocation, user active status and current wedding membership. `sessions` has TTL cleanup **and** the application checks `expiresAt` immediately (MongoDB TTL removal is not instantaneous).
 - Logout revokes the session and expires cookie; password changes and critical account events invalidate relevant sessions.
-- Invite-only organizer onboarding: existing admin generates a short-lived, single-use signed/random invite token. Acceptance sets a password securely. Public self-registration is not enabled beyond the specifically designed initial POC bootstrap.
+- The POC Family Sign In flow creates a standalone account on first use when the request opts in. New accounts can create a wedding. To join an existing wedding, an admin issues a short-lived, single-use invitation for that wedding and role.
 - For POC password recovery, support a controlled one-time reset link with verified ownership; before actual public use select a transactional email provider and prevent account-enumeration in reset responses.
 
 ## 6.3 Guest mobile OTP flow
