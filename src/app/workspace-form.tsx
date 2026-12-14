@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
 const mutations = {
   signIn: { endpoint: "/api/v1/auth/login", label: "Sign in", pending: "Signing in…" },
-  create: { endpoint: "/api/v1/weddings", label: "Create wedding", pending: "Creating wedding…" },
+  create: { endpoint: "/api/v1/weddings", label: "Create Wedding", pending: "Creating wedding…" },
   signOut: { endpoint: "/api/v1/auth/logout", label: "Sign out", pending: "Signing out…" },
 } as const;
 
@@ -52,7 +52,7 @@ export function WorkspaceForm({ kind, csrf, children, submitClassName, submitIco
         return;
       }
       if (kind === "create" && typeof result.data?.id === "string" && /^[a-f0-9]{24}$/.test(result.data.id)) {
-        window.location.assign(`/weddings/${result.data.id}`);
+        window.location.assign(`/weddings/${result.data.id}?created=1`);
       } else {
         window.location.assign(kind === "signOut" ? "/sign-in" : "/weddings");
       }

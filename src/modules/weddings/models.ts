@@ -10,6 +10,7 @@ const weddingSchema = new Schema({
   primaryDateAt: { type: Date, required: true },
   timeZone: { type: String, required: true },
   status: { type: String, enum: ["planning", "active", "completed", "archived", "deletionPending"], required: true },
+  deletedAt: Date,
   version: { type: Number, default: 1 },
   createdBy: { type: Schema.Types.ObjectId, required: true },
   setupRequestId: { type: String, required: true },
@@ -44,6 +45,10 @@ const auditLogSchema = new Schema({
   metadataSafe: {
     initialAdminMembershipId: Schema.Types.ObjectId,
     initialAdminSide: { type: String, enum: ["bride", "groom"] },
+    statusTransition: {
+      from: String,
+      to: String,
+    },
   },
 }, { collection: "auditLogs" });
 auditLogSchema.index({ weddingId: 1, occurredAt: -1 });

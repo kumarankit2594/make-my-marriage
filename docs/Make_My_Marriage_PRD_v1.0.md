@@ -69,7 +69,7 @@ Make My Marriage is a collaborative wedding-management portal for an Indian wedd
 | Family organizer                 | Coordinate specific events, tasks or operations.                                    | Permissioned access; financial rights explicitly configurable. |
 | Guest / household representative | View invited events, notices and respond for household.                             | Own invitation only; no admin data.                            |
 
-Both administrators have equivalent standard privileges after joining. The initial creator is not permanently senior. Destructive operations (removing an equal admin, permanent deletion, transferring wedding ownership) need a separate safeguard decision before implementation.
+Both administrators have equivalent standard privileges after joining. The initial creator is not permanently senior. Either active administrator may confirm soft deletion of a wedding. Removing an equal admin requires two-admin approval. Permanent deletion and ownership transfer require separate safeguards.
 
 ## 2.1 Permission rules
 
@@ -591,7 +591,7 @@ Acceptance: Admin can inspect actor, timestamp and before/after context for supp
 
 Requirement: Provide controlled data export and archive/deletion workflows with confirmation and documented retention behavior.
 
-Acceptance: Archived wedding remains retrievable to admins; accidental deletion is guarded.
+Acceptance: An archived wedding remains retrievable to admins. Either active admin can explicitly confirm soft deletion. The workspace then disappears for all members and its data and audit history are retained.
 
 # 5. Global business rules and data integrity
 
@@ -737,7 +737,7 @@ These do not block approving the feature catalogue, but they must be resolved be
 | **PRIORITY** | **DECISION REQUIRED**                                          | **PROPOSED DEFAULT**                                               |
 |--------------|----------------------------------------------------------------|--------------------------------------------------------------------|
 | High         | How do organizers sign in?                                     | Secure account login; method chosen during architecture.           |
-| High         | Can either equal admin remove the other or delete the wedding? | Require confirmation/safeguard for high-impact actions.            |
+| Resolved     | Who can soft-delete a wedding or remove an equal admin?        | Either active admin can confirm soft deletion. Admin removal requires two distinct active admins. |
 | High         | Can one mobile number represent multiple invitations?          | Flag collisions and have an admin resolve before guest access.     |
 | High         | When do RSVPs close and can they be edited?                    | Editable until event starts unless admin closes earlier.           |
 | Medium       | Who may edit an RSVP after guest submission?                   | Guest representative and authorized admins, with audit.            |

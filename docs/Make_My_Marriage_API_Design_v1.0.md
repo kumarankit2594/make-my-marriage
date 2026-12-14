@@ -7,7 +7,7 @@
 **Technology:** Full-stack Next.js App Router / Node.js / TypeScript; MongoDB Atlas + Mongoose; Zod; custom session auth; Amazon S3; Vercel Cron  
 **Target:** V1 personal, non-commercial POC; local development followed by Vercel deployment
 
-> **Decision summary:** One JSON REST API under `/api/v1`, server-owned wedding/guest authorization, opaque database-backed session cookies, Zod request contracts, canonical expense/payment accounting in integer INR paise, one household RSVP per event, presigned private-S3 attachments, one daily reminder runner, and two-admin consent for sensitive operations. **There is no budget API or budget-report endpoint.**
+> **Decision summary:** One JSON REST API under `/api/v1`, server-owned wedding/guest authorization, opaque database-backed session cookies, Zod request contracts, canonical expense/payment accounting in integer INR paise, one household RSVP per event, presigned private-S3 attachments, one daily reminder runner, and two-admin consent for administrator removal and confirmed soft deletion by either active wedding admin. **There is no budget API or budget-report endpoint.**
 
 ## Document control
 
@@ -247,6 +247,7 @@ Success sets a guest-only secure cookie and returns the guest's authorized invit
 | GET `/weddings` | List weddings of authenticated active user | S |
 | GET `/weddings/{weddingId}` | Read shared wedding settings, lifecycle and schedule summary | A / O(wedding:read) |
 | PATCH `/weddings/{weddingId}` | Edit title, couple, venue, date, timezone; versioned | A / O(wedding:write) |
+| DELETE `/weddings/{weddingId}` | Soft-delete with JSON `{"confirm":true}`. Returns `204` on success or an eligible retry. | A |
 | POST `/weddings/{weddingId}/archive` | Archive completed wedding (non-destructive) | A |
 | GET `/weddings/{weddingId}/members` | List active/pending organizers and equal admins | A / O(members:read) |
 | POST `/weddings/{weddingId}/membership-invites` | Issue organizer or second-admin invite | A |
@@ -261,13 +262,13 @@ Success sets a guest-only secure cookie and returns the guest's authorized invit
 
 | Method + path (relative to `/api/v1`) | Behavior | Access |
 | --- | --- | --- |
-| POST `/weddings/{weddingId}/admin-approvals` | Request `removeAdmin` or `deleteWedding`; requester casts first consent | A |
+| POST `/weddings/{weddingId}/admin-approvals` | Request `removeAdmin`; requester casts first consent | A |
 | GET `/weddings/{weddingId}/admin-approvals` | List pending/history, with target and request expiry | A |
 | GET `/weddings/{weddingId}/admin-approvals/{approvalId}` | View current approval and target state | A |
 | POST `/weddings/{weddingId}/admin-approvals/{approvalId}/approve` | Second distinct admin approves; execute if still valid | Other active A |
 | POST `/weddings/{weddingId}/admin-approvals/{approvalId}/reject` | Second distinct admin rejects; audit decision | Other active A |
 
-**Contract notes.** Only the approval service can remove an active admin or soft-delete a wedding. A minimum two-active-admin policy means removing one of only two admins must be blocked until a replacement has joined. Wedding recovery window is proposed at 30 days, awaiting product approval; restoration endpoint is not enabled until confirmed.
+**Contract notes.** Only the approval service can remove an active admin. Wedding deletion uses the dedicated DELETE route and retains records in the POC. A minimum two-active-admin policy means removing one of only two admins must be blocked until a replacement has joined. Wedding recovery window is proposed at 30 days, awaiting product approval; restoration endpoint is not enabled until confirmed.
 
 ### 5.3 Dashboard (DB)
 
@@ -438,7 +439,7 @@ The tables define the principal writable DTOs. Zod should use strict object vali
 | `CreateVendorMilestone` | `title`, `dueAt`, `amountPaise`, optional `expenseId` | Expense/vendor same wedding; no standalone paid amount |
 | `CreateTask` | `title`, `familySide`, `priority`, `status`, optional `eventId,assigneeMembershipIds[],dueAt` | Assignees active same wedding; comments separately attributed |
 | `WriteAnnouncement` | `title`, `body`, `audience`, optional `eventIds[]` | Publication only to eligible recipients; bounded text |
-| `AdminApprovalRequest` | `actionType:removeAdmin/deleteWedding`, optional `targetMembershipId`, optional `reason` | Requester active admin; prevent duplicate pending requests/self-approval |
+| `AdminApprovalRequest` | `actionType:removeAdmin`, optional `targetMembershipId`, optional `reason` | Requester active admin; prevent duplicate pending requests/self-approval |
 | `PresignUpload` | `ownerType`, `ownerId`, `fileName`, `mimeType`, `byteSize`, optional `checksumSha256` | Allowlisted MIME/extensions, actual <= limit, owner permission, private S3 |
 
 **Suggested initial bounds (proposals to tune):** filenames 1–180 chars; general titles 2–150 chars; notes/comments <= 2,000 chars; expense categories <= 80 chars; guest household capacity <= 30; individual file <= 10 MiB (PDF/JPEG/PNG only initially); JSON bodies <= 256 KiB excluding import; CSV/XLSX import <= 5 MiB and <= 1,000 rows per preview. These limits must be reconciled with Vercel request limits and actual product needs before implementation.
@@ -545,11 +546,11 @@ Vendor milestone remains a due-date/reference record. It is considered settled o
 POST /api/v1/weddings/507f191e810c19729de860ea/admin-approvals
 Content-Type: application/json
 
-{"actionType":"deleteWedding","reason":"Duplicate test wedding"}
+{"actionType":"removeAdmin","targetMembershipId":"507f1f77bcf86cd799439014"}
 ```
 
 ```json
-{"data":{"id":"507f1f77bcf86cd799439031","actionType":"deleteWedding","status":"pending","requestedByUserId":"507f1f77bcf86cd799439032","expiresAt":"2027-01-20T00:00:00.000Z"},"meta":{"requestId":"req_admin_req"}}
+{"data":{"id":"507f1f77bcf86cd799439031","actionType":"removeAdmin","status":"pending","requestedByUserId":"507f1f77bcf86cd799439032","expiresAt":"2027-01-20T00:00:00.000Z"},"meta":{"requestId":"req_admin_req"}}
 ```
 
 The other active admin performs `/approve` once. The service transaction atomically rechecks: requester and approver are different and both active admins; approval pending/not expired; wedding not changed incompatibly; target state valid; and no duplicate execution. The action is then executed and audited. Self-approval is always rejected. A single active admin cannot bypass it.
@@ -625,7 +626,8 @@ For every eligible wedding, evaluate reminders using the wedding's configured IA
 | Reports and CSV/XLSX exports | Full | Permission-filtered | Never |
 | Notifications | Own inbox + permitted admin views | Own inbox | Own guest inbox |
 | Settings and membership invites | Full | Normally no membership management | Never |
-| Admin removal and wedding deletion | Request and separate second approval | Never | Never |
+| Admin removal | Request and separate second approval | Never | Never |
+| Wedding deletion | Explicit confirmation by either active admin | Never | Never |
 | Audit log | All wedding audit records | Explicit audit permission | Never |
 
 **Field-level safeguards:** `users.passwordHash`, `sessions.tokenHash`, `otpChallenges.challengeDigest`, `membershipInvites.tokenDigest`, private file bucket/key, internal error details, and payment references unrelated to authorization are never serialized to guest or unauthorized users. Avoid returning raw documents with Mongoose `.lean()` as the public DTO; map to explicit response DTOs.
@@ -708,7 +710,7 @@ These limits are **non-binding initial engineering thresholds**. Vercel Hobby re
 | API-10 | Household RSVP accepted count > allowedCount | `422`, no write |
 | API-11 | Two simultaneous RSVP submissions | One record, version-safe outcome |
 | API-12 | Admin attempts self-approval | `403`/`409`, request remains pending |
-| API-13 | Two distinct valid admins consent to deletion | Single audited soft deletion |
+| API-13 | An active wedding admin confirms deletion, including concurrent retries | Single audited soft deletion |
 | API-14 | API generates presigned URL for foreign-wedding file | `404`/`403`, no URL produced |
 | API-15 | S3 finalize called without actual object | `409`/`422`; attachment never ready |
 | API-16 | Daily Cron rerun or catch-up | Unique alerts, logged job result |
@@ -818,7 +820,7 @@ The following are **implementation proposals or unresolved policies**, not chang
 | Duplicate invited mobiles | One active invitation per wedding/phone; ambiguous duplicates blocked pending admin resolution. |
 | RSVP cutoff | Default guests may edit while event invitation is open until event begins; admins can close earlier. Confirm business rule. |
 | Paid expense correction | Cannot lower below posted paid amount; audited changes, payment reversals instead of silent deletion. Confirm stricter correction policy. |
-| Deletion recoverability | Proposed 30-day soft-delete recovery after two-admin consent; final restoration endpoint/policy not yet confirmed. |
+| Deletion recoverability | POC records are retained after confirmed soft deletion. The proposed 30-day recovery window and restoration policy await approval. |
 | Admin unavailable | No unilateral override; process for verified recovery remains to be designed before public launch. |
 | Session/OTP limits | Suggested TTLs, attempt limits and serverless rate-limiter selection need security/load validation. |
 | S3 policy | Confirm MIME allowlist, file size limit, malware scanning approach, retention and region. |

@@ -3,72 +3,64 @@ import { redirect } from "next/navigation";
 import { csrfToken } from "@/modules/auth/service";
 import { listWeddings } from "@/modules/weddings/service";
 import { currentSession } from "@/server/http";
-import { WorkspaceForm } from "../workspace-form";
+import { formatWeddingDate, LotusMark, WeddingShell } from "./wedding-shell";
+import { WorkspaceNotice } from "./workspace-notice";
 
-export default async function WeddingsPage() {
+function CreateWeddingLink() {
+  return (
+    <Link href="/weddings/new" className="primary-action min-h-11 gap-2 px-6">
+      <span aria-hidden="true" className="text-lg leading-none">+</span> Create Wedding
+    </Link>
+  );
+}
+
+export default async function WeddingsPage({ searchParams }: PageProps<"/weddings">) {
   const session = await currentSession();
   if (!session) redirect("/sign-in");
   const weddings = await listWeddings(session.user._id);
+  const canCreateWedding = session.user.canCreateWedding;
+  const { deleted } = await searchParams;
 
   return (
-    <main className="page-width py-12">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Link href="/" className="text-sm font-semibold text-teal">Make My Marriage</Link>
-          <h1 className="section-heading mt-2">Your weddings</h1>
-          <p className="mt-2 text-muted">Signed in as {session.user.displayName}</p>
+    <WeddingShell displayName={session.user.displayName} csrf={csrfToken(session.token)}>
+      {deleted === "1" && (
+        <div className="page-width w-full max-w-3xl pt-6">
+          <WorkspaceNotice flag="deleted" message="Wedding workspace deleted." />
         </div>
-        <WorkspaceForm kind="signOut" csrf={csrfToken(session.token)} />
-      </div>
-
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-line bg-white p-6" aria-labelledby="workspaces-heading">
-          <h2 id="workspaces-heading" className="text-xl font-bold">Workspaces</h2>
-          {weddings.length ? (
-            <ul className="mt-3 divide-y divide-line">
-              {weddings.map(wedding => (
-                <li key={wedding.id} className="py-3">
-                  <Link href={`/weddings/${wedding.id}`} className="font-semibold text-teal hover:underline">
-                    {wedding.title}
-                  </Link>
-                  <p className="text-sm text-muted">{wedding.couple.brideName} &amp; {wedding.couple.groomName}</p>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="mt-3 text-muted">You don’t have a wedding workspace yet.</p>}
-        </section>
-        {session.user.canCreateWedding && (
-          <section className="rounded-2xl border border-line bg-white p-6" aria-labelledby="create-heading">
-            <h2 id="create-heading" className="mb-4 text-xl font-bold">Create a wedding</h2>
-            <WorkspaceForm kind="create" csrf={csrfToken(session.token)}>
-              <label className="form-field">
-                Wedding name
-                <input name="title" required minLength={2} maxLength={150} />
-              </label>
-              <label className="form-field">
-                Bride’s name
-                <input name="brideName" required maxLength={120} />
-              </label>
-              <label className="form-field">
-                Groom’s name
-                <input name="groomName" required maxLength={120} />
-              </label>
-              <label className="form-field">
-                Wedding date (India Standard Time)
-                <input name="primaryDate" type="date" required />
-              </label>
-              <label className="form-field">
-                Your family side
-                <select name="side" required defaultValue="">
-                  <option value="" disabled>Select a side</option>
-                  <option value="bride">Bride’s family</option>
-                  <option value="groom">Groom’s family</option>
-                </select>
-              </label>
-            </WorkspaceForm>
-          </section>
-        )}
-      </div>
-    </main>
+      )}
+      {weddings.length === 0 ? (
+        <main className="page-width flex flex-1 flex-col items-center justify-center py-16 text-center">
+          <div className="mb-7 grid size-20 place-items-center rounded-full border border-line bg-sage">
+            <LotusMark />
+          </div>
+          <h1 className="section-heading">Your weddings</h1>
+          <p className="mt-3 max-w-md leading-relaxed text-muted">
+            {canCreateWedding
+              ? "Create a shared wedding workspace where both families can plan ceremonies, guests, and responsibilities together."
+              : "You don’t have a wedding workspace yet."}
+          </p>
+          {canCreateWedding && <div className="mt-7"><CreateWeddingLink /></div>}
+        </main>
+      ) : (
+        <main className="page-width w-full max-w-5xl flex-1 py-12 sm:py-16">
+          <div className="flex flex-wrap items-center justify-between gap-5">
+            <h1 className="section-heading">Your weddings</h1>
+            {canCreateWedding && <CreateWeddingLink />}
+          </div>
+          <ul className="mt-8 grid gap-5 sm:grid-cols-2">
+            {weddings.map(wedding => (
+              <li key={wedding.id} className="flex min-w-0 flex-col items-start rounded-xl border border-line bg-white p-6">
+                <h2 className="font-display text-2xl wrap-anywhere">{wedding.title}</h2>
+                <p className="mt-2 text-sm wrap-anywhere text-muted">{wedding.couple.brideName} &amp; {wedding.couple.groomName}</p>
+                <p className="mt-2 mb-5 text-sm text-muted">{formatWeddingDate(wedding.primaryDateAt, wedding.timeZone)}</p>
+                <Link href={`/weddings/${wedding.id}`} className="mt-auto inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-teal hover:underline">
+                  Open Workspace <span className="sr-only">for {wedding.title}</span><span aria-hidden="true">→</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </main>
+      )}
+    </WeddingShell>
   );
 }

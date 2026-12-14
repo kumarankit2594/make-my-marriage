@@ -14,6 +14,7 @@ export const weddingInput = z.strictObject({
 });
 
 export const weddingRequestId = z.uuid();
+export const weddingDeletionInput = z.strictObject({ confirm: z.literal(true) });
 const weddingIdInput = z.string().regex(/^[a-f0-9]{24}$/i);
 
 export class WeddingSetupConflict extends Error {}
@@ -140,4 +141,49 @@ export async function getWedding(userId: Types.ObjectId, id: string) {
   if (!weddingIdInput.safeParse(id).success) return null;
   const [wedding] = await readWeddings(userId, new Types.ObjectId(id));
   return wedding ?? null;
+}
+
+export async function deleteWedding(userId: Types.ObjectId, id: string) {
+  if (!weddingIdInput.safeParse(id).success) return false;
+  const weddingId = new Types.ObjectId(id);
+  const connection = await connectDatabase();
+  const { Wedding, Membership, AuditLog } = weddingModels(connection);
+
+  return connection.transaction(async transaction => {
+    const admin = { weddingId, userId, role: "admin", status: "active" } as const;
+    const membership = await Membership.findOne(admin).select("_id").session(transaction).lean();
+    if (!membership) return false;
+
+    const wedding = await Wedding.findById(weddingId).select("deletedAt status").session(transaction).lean();
+    if (!wedding) return false;
+    if (wedding.deletedAt) return true;
+    if (wedding.status === "deletionPending") return false;
+
+    // Write to the granting membership so a concurrent revocation conflicts with deletion.
+    const grant = await Membership.updateOne(admin, { $inc: { version: 1 } }, {
+      session: transaction,
+      timestamps: false,
+    });
+    if (!grant.matchedCount) return false;
+
+    const deletedAt = new Date();
+    const nextStatus = "deletionPending";
+    await Wedding.updateOne({ _id: weddingId }, {
+      $set: { status: nextStatus, deletedAt },
+      $inc: { version: 1 },
+    }, { session: transaction });
+    await AuditLog.create([{
+      weddingId,
+      actorType: "user",
+      actorId: userId,
+      actorRole: "admin",
+      action: "wedding.deleted",
+      entityType: "wedding",
+      entityId: weddingId,
+      occurredAt: deletedAt,
+      changesSummary: { changedFields: ["status", "deletedAt"] },
+      metadataSafe: { statusTransition: { from: wedding.status, to: nextStatus } },
+    }], { session: transaction });
+    return true;
+  });
 }

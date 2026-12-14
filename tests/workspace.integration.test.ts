@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { authModels } from "@/modules/auth/models";
 import { bootstrapInput, csrfToken, loginInput, provisionWeddingCreator, readSession, revokeSession, signIn, validCsrfToken } from "@/modules/auth/service";
 import { weddingModels } from "@/modules/weddings/models";
-import { createWedding, getWedding, listWeddings, weddingInput, WeddingSetupConflict } from "@/modules/weddings/service";
+import { createWedding, deleteWedding, getWedding, listWeddings, weddingInput, WeddingSetupConflict } from "@/modules/weddings/service";
 import { readDatabaseConfig } from "@/server/database/config";
 import { connectDatabase } from "@/server/database/connection";
 import { prepareDatabase } from "@/server/database/indexes";
@@ -115,6 +115,74 @@ describe("Family workspace", () => {
     expect(await getWedding(returningCreator._id, id)).toBeNull();
   });
 
+  it("lets a sole admin delete exactly one duplicate and rejects unauthorized actors", async () => {
+    const { actor } = await authenticate(creator);
+    const { actor: otherActor } = await authenticate(other);
+    const input = weddingInput.parse({
+      title: "Duplicate wedding", brideName: "Synthetic Bride", groomName: "Synthetic Groom",
+      primaryDate: "2027-06-21", side: "bride",
+    });
+    const keep = (await createWedding(actor, input, randomUUID()))!;
+    const remove = (await createWedding(actor, input, randomUUID()))!;
+    const { Membership, Wedding, AuditLog } = weddingModels(await connectDatabase());
+
+    expect(await deleteWedding(otherActor._id, remove)).toBe(false);
+    const member = await Membership.create({
+      weddingId: remove, userId: otherActor._id, role: "organizer",
+      side: "groom", status: "active", permissions: ["wedding:read"], joinedAt: new Date(),
+    });
+    expect(await getWedding(otherActor._id, remove)).toMatchObject({ id: remove });
+    expect(await deleteWedding(otherActor._id, remove)).toBe(false);
+
+    const auditWrite = vi.spyOn(AuditLog, "create").mockRejectedValueOnce(new Error("Synthetic audit write failure"));
+    try {
+      await expect(deleteWedding(actor._id, remove)).rejects.toThrow("Synthetic audit write failure");
+    } finally {
+      auditWrite.mockRestore();
+    }
+    expect(await getWedding(actor._id, remove)).toMatchObject({ id: remove });
+
+    expect(await Promise.all([deleteWedding(actor._id, remove), deleteWedding(actor._id, remove)]))
+      .toEqual([true, true]);
+    expect(await getWedding(actor._id, remove)).toBeNull();
+    expect(await getWedding(otherActor._id, remove)).toBeNull();
+    expect((await listWeddings(actor._id)).map(wedding => wedding.id)).toContain(keep);
+    expect((await listWeddings(actor._id)).map(wedding => wedding.id)).not.toContain(remove);
+    expect(await Wedding.findById(remove).lean()).toMatchObject({
+      status: "deletionPending", deletedAt: expect.any(Date),
+    });
+    expect(await Membership.exists({ _id: member._id })).toBeTruthy();
+    const audits = await AuditLog.find({ weddingId: remove, action: "wedding.deleted" }).lean();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actorId: actor._id,
+      metadataSafe: { statusTransition: { from: "planning", to: "deletionPending" } },
+    });
+  });
+
+  it("lets a non-creator admin delete but rejects a suspended admin", async () => {
+    const { actor } = await authenticate(creator);
+    const { actor: otherActor } = await authenticate(other);
+    const id = (await createWedding(actor, weddingInput.parse({
+      title: "Shared wedding", brideName: "Synthetic Bride", groomName: "Synthetic Groom",
+      primaryDate: "2027-07-21", side: "bride",
+    }), randomUUID()))!;
+    const { AuditLog, Membership, Wedding } = weddingModels(await connectDatabase());
+    await Wedding.updateOne({ _id: id }, { status: "archived" });
+    const counterpart = await Membership.create({
+      weddingId: id, userId: otherActor._id, role: "admin",
+      side: "groom", status: "suspended", joinedAt: new Date(),
+    });
+    expect(await deleteWedding(otherActor._id, id)).toBe(false);
+    await Membership.updateOne({ _id: counterpart._id }, { status: "active" });
+    expect(await deleteWedding(otherActor._id, id)).toBe(true);
+    expect(await getWedding(actor._id, id)).toBeNull();
+    expect(await AuditLog.findOne({ weddingId: id, action: "wedding.deleted" }).lean()).toMatchObject({
+      actorId: otherActor._id,
+      metadataSafe: { statusTransition: { from: "archived", to: "deletionPending" } },
+    });
+  });
+
   it("rolls back the wedding and membership if the audit write fails", async () => {
     const { actor } = await authenticate(other);
     const input = weddingInput.parse({
@@ -123,6 +191,7 @@ describe("Family workspace", () => {
     });
     const requestId = randomUUID();
     const { Wedding, Membership, AuditLog } = weddingModels(await connectDatabase());
+    const membershipCount = await Membership.countDocuments({ userId: actor._id });
     const auditWrite = vi.spyOn(AuditLog, "create").mockRejectedValueOnce(new Error("Synthetic audit write failure"));
     try {
       await expect(createWedding(actor, input, requestId)).rejects.toThrow("Synthetic audit write failure");
@@ -130,7 +199,7 @@ describe("Family workspace", () => {
       auditWrite.mockRestore();
     }
     expect(await Wedding.countDocuments({ createdBy: actor._id, setupRequestId: requestId })).toBe(0);
-    expect(await Membership.countDocuments({ userId: actor._id })).toBe(0);
+    expect(await Membership.countDocuments({ userId: actor._id })).toBe(membershipCount);
   });
 
   it("stores hashed session tokens and rejects expired sessions immediately", async () => {

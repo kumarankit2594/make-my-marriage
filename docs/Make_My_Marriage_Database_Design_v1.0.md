@@ -19,7 +19,7 @@
 | Dates | UTC BSON dates; wedding-specific IANA time zone, initially `Asia/Kolkata` |
 | Guest model | Minimal household invitation; event-specific headcount RSVP, no advanced guest grouping |
 | Accounting | Expenses + actual payments; no budget, spend limit, allocation between families, or payment approval |
-| Sensitive admin action | Two distinct active admins must consent to remove an admin or delete a wedding |
+| Sensitive admin action | Two distinct active admins must consent to remove an admin. Either active wedding admin can confirm soft deletion. |
 | Attachments | Private S3 objects; MongoDB holds metadata and authorization context only |
 | Schema and index changes | Version-controlled migrations; never rely on runtime auto-indexing in the online POC |
 
@@ -27,7 +27,7 @@
 
 This document translates the approved functional and architecture requirements into implementable logical collections, fields, indexes, reference rules, transaction boundaries, queries, deletion/retention policies, and test cases. It is **not** a change to the PRD or a new feature request. Field names and sample values are proposed implementation contracts for review.
 
-**In scope:** wedding and memberships, local email/password sessions, invited-guest OTP, guest contacts/household invitations/event RSVPs, events, vendors, milestones, expenses, payments, tasks, invitations and manual communication, notifications, exports, file metadata, audit logs, job runs and dual-admin approvals.
+**In scope:** wedding and memberships, local email/password sessions, invited-guest OTP, guest contacts/household invitations/event RSVPs, events, vendors, milestones, expenses, payments, tasks, invitations and manual communication, notifications, exports, file metadata, audit logs, job runs and dual-admin approvals for administrator removal.
 
 **Out of scope:** budgets or budget reports, expense splitting between families, family-only financial ledgers, advanced guest grouping and individual accompanying-guest profiles, catering preferences, lodging/transport, photo gallery, livestreaming, payment gateway, WhatsApp API, and native mobile data models.
 
@@ -368,7 +368,7 @@ Visible guest announcements are filtered through invitation/event eligibility; m
 
 | Field | Type / required | Notes |
 |---|---|---|
-| `weddingId`, `actionType` | ObjectId, enum / yes | `removeAdmin` or `deleteWedding` |
+| `weddingId`, `actionType` | ObjectId, enum / yes | `removeAdmin` |
 | `targetId?` | ObjectId / optional | Admin membership ID for removal |
 | `requestedByUserId` | ObjectId / yes | First affirmative consent |
 | `approvedByUserId?` | ObjectId / optional | **Must differ** from requester |
@@ -383,6 +383,7 @@ Visible guest announcements are filtered through invitation/event eligibility; m
 
 `{weddingId, actorType:'user'|'guest'|'system', actorId?, action, entityType, entityId, occurredAt, requestId?, changesSummary:{changedFields:string[]}, metadataSafe?}`.
 
+- `wedding.deleted` records the previous and new wedding status in `metadataSafe.statusTransition.from` and `metadataSafe.statusTransition.to`.
 - Index `{weddingId:1,occurredAt:-1}`, `{weddingId:1,entityType:1,entityId:1,occurredAt:-1}`. Audit must exclude password hashes, raw OTPs, invitation tokens, cookies, private document contents and full sensitive before/after payloads. Retention to be decided before launch.
 
 ### 9.6 `jobRuns` — daily scheduler state
@@ -469,7 +470,7 @@ db.adminApprovals.createIndex(
 | Reverse payment | conditional payment status update + decrement paid cache + audit | Transaction; never delete original payment |
 | Change RSVP | upsert/conditional version check + audit | Unique RSVP key and optimistic concurrency |
 | Approve admin removal | approval state + target membership state + audit | Transaction; revalidate distinct active admins |
-| Approve wedding deletion | approval state + wedding soft-delete status + audit | Transaction; disable access immediately |
+| Confirm wedding deletion | active wedding-admin check + wedding soft-delete status + audit | Transaction; disable access immediately; retry without another audit event |
 | Finalize S3 attachment | verify S3 HEAD then update MongoDB metadata | **Not a DB+S3 transaction**; retry/compensating cleanup |
 
 ### 11.2 Payment posting algorithm
@@ -514,7 +515,7 @@ stateDiagram-v2
     Failed --> [*]
 ```
 
-No self-approval. Do not remove the last required active admin or delete a wedding with an unresolved data-handling policy. A wedding in deletion state blocks regular guest and member access but retains recoverable records subject to the agreed retention policy.
+Admin removal forbids self-approval and preserves the minimum active-admin count. Wedding deletion uses its own transaction. It blocks guest and member access and retains records in the POC. Any permanent purge requires an approved retention policy.
 
 ## 12. Reference integrity, privacy and retention
 
@@ -605,8 +606,8 @@ Use **Vitest** for schema/service/integration tests, **React Testing Library** f
 | DB-06 | Same payment request retried after lost HTTP response | One payment; stable idempotent result |
 | DB-07 | Payment reversed | Original retained, posted totals decremented once |
 | DB-08 | Vendor milestone linked to expense | Expense report counts expense once, never vendor quote/milestone |
-| DB-09 | Self-approval of wedding deletion | Rejected; no state mutation |
-| DB-10 | Two distinct admins approve deletion | Single audited soft-delete transition |
+| DB-09 | Organizer or unrelated account attempts wedding deletion | Rejected; no state mutation |
+| DB-10 | An active wedding admin confirms deletion, including concurrent retries | Single audited soft-delete transition |
 | DB-11 | Expired OTP record still physically present | Login rejected immediately even before TTL cleanup |
 | DB-12 | Unauthorized S3 attachment finalize/download | Rejected without disclosing object location |
 | DB-13 | Daily job reruns same local date | Notification unique keys prevent duplicates |
@@ -637,7 +638,7 @@ Use **Vitest** for schema/service/integration tests, **React Testing Library** f
 
 1. **Guest phone conflicts:** current proposed rule is one *active* household invitation per wedding/mobile; product owner to validate whether multiple household invites to the same number are ever needed.
 2. **Expense correction policy:** editing an expense after payments exist must not reduce amount below paid total. Decide whether all corrections require an audit reason or a reversal/new-entry approach.
-3. **Admin recovery and wedding deletion:** confirm two-admin consent exception policy (if any) and proposed 30-day recoverability before real users.
+3. **Admin recovery and wedding deletion:** confirm admin recovery policy and proposed 30-day recoverability for deleted weddings before real users.
 4. **RSVP cutoff:** proposal is editable until event begins unless admin closes invitation earlier; confirm expected guest experience.
 5. **Retention / privacy:** confirm guest data, invoices, audit and S3-object deletion policies before launch.
 6. **Test and POC Atlas tier:** verify transaction/backup features and operational limits for the chosen tier before implementation.

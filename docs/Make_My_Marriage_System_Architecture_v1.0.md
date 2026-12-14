@@ -24,7 +24,7 @@
 
 ## Executive design summary
 
-The system has four primary actors: bride-side administrator, groom-side administrator, permitted family organizer, and invited guest. The two administrators work in the same wedding workspace and have equivalent ordinary administrative privileges. Both can see all expenses. Guests authenticate against a specific household invitation and only see their own invited events and RSVPs. Ordinary expense entries do **not** require approval; removing an administrator or deleting a wedding requires affirmative approval by two distinct administrators.
+The system has four primary actors: bride-side administrator, groom-side administrator, permitted family organizer, and invited guest. The two administrators work in the same wedding workspace and have equivalent ordinary administrative privileges. Both can see all expenses. Guests authenticate against a specific household invitation and only see their own invited events and RSVPs. Ordinary expense entries do **not** require approval; removing an administrator requires affirmative approval by two distinct administrators. Either active administrator may confirm soft deletion of the wedding.
 
 The application uses **vertical business modules** beneath a small Next.js presentation/API layer. Server-side authorization, validation, and wedding scoping are mandatory for every data operation. MongoDB stores the canonical records, especially expenses and payments; vendor agreements and payment milestones reference the ledger rather than becoming duplicate spending entries. S3 stores private file objects and MongoDB stores their metadata. One protected daily cron endpoint calculates reminder notifications with idempotent writes.
 
@@ -61,8 +61,8 @@ Use the PRD test profile as an initial engineering target: **one wedding with up
 - An account may belong to multiple weddings, but the POC UI can focus on one active wedding at a time.
 - Household RSVP remains editable until the relevant event begins, unless an admin closes it earlier.
 - Duplicate primary mobiles **within the same wedding's active invitations** are flagged and resolved before guest OTP access; reuse across different weddings is allowed.
-- The two-admin approval mechanism applies to administrator removal and wedding deletion only. Other workflows do not gain an approval step.
-- A 30-day soft-deletion recovery window is a **proposed operational default**; confirm before implementation.
+- The two-admin approval mechanism applies to administrator removal. Wedding deletion requires explicit confirmation by one active wedding administrator.
+- The POC retains soft-deleted records. A 30-day recovery window and restoration permissions are proposed for review before real-user rollout.
 - Production email delivery for admin password reset/invites and production SMS delivery for guest OTP require provider selection before a real-user launch.
 
 # 2. Architecture principles and decision register
@@ -93,8 +93,9 @@ Use the PRD test profile as an initial engineering target: **one wedding with up
 | ADR-008 | Vercel deployment + daily cron | Approved | Fast POC deployment; no exact-minute scheduler SLA. |
 | ADR-009 | GitHub, GitHub Actions, Vercel previews | Approved | Automatic CI and preview/release flow. |
 | ADR-010 | Vitest + React Testing Library + Playwright + isolated MongoDB | Approved | Unit, UI, integration and browser coverage. |
-| ADR-011 | Two distinct admin approvals for admin removal / wedding deletion | Approved | Prevent unilateral high-impact changes. |
+| ADR-011 | Two distinct admin approvals for admin removal | Approved | Protect equal administrators from unilateral removal. Wedding deletion now follows ADR-013. |
 | ADR-012 | API v1 REST-style route contracts | Architecture design | Mobile-ready and explicit testable boundaries. |
+| ADR-013 | Either active wedding admin may confirm soft deletion | Approved 13 December 2026 | The POC immediately blocks access and retains records and audit history. |
 
 # 3. High-level system architecture
 
@@ -307,7 +308,8 @@ sequenceDiagram
 | Tasks / comments | Read/write | Assigned or granted | None |
 | Administrative reports / exports | Read/write | Permission-filtered | None |
 | Organizer access configuration | Read/write | None | None |
-| Remove equal admin / delete wedding | Request + separate second approval | None | None |
+| Remove equal admin | Request + separate second approval | None | None |
+| Soft-delete wedding | Explicit confirmation by either active admin | None | None |
 
 Both admins can view all expenses; no bride/groom financial visibility separation. Every repository method receives explicit `weddingId` and effective principal; use allowlisted permissions and deny-by-default decisions. Resource IDs must be checked against wedding membership, not trusted because they appear in URLs.
 
@@ -329,7 +331,7 @@ stateDiagram-v2
 
 Store `adminApprovals` with `{weddingId,type,targetId,requestedBy,approverId,status,expiresAt,requestVersion,decisionAt,executedAt}` and a corresponding `auditLogs` event. The requester's action is the first affirmative consent; the second must come from a different, active administrator. **A user cannot approve their own request.** Recheck all preconditions on approval to avoid race conditions; prevent two live competing requests for the same destructive action.
 
-For deletion, mark wedding as `deletionPending`/`deletedAt`, revoke relevant access and plan a proposed 30-day recoverability window; do not instantly delete S3 objects or audit records. For admin removal, block a state that would violate the minimum-safe-admin policy. If an admin is unavailable, no unilateral bypass exists in V1; a verified recovery procedure is a future operational requirement. The exact admin replacement and recovery policy must be agreed before launching with real families.
+For admin removal, block a state that would violate the minimum-safe-admin policy. If an admin is unavailable, verified admin recovery is a future operational requirement. The wedding deletion action is separate. It atomically updates `deletionPending` and `deletedAt` and records an audit event. Normal access ends immediately, while stored records are retained. The exact admin replacement and recovery policy must be agreed before launching with real families.
 
 # 7. MongoDB Atlas data architecture
 
@@ -433,7 +435,7 @@ erDiagram
 | `notifications` | Unique `eventKey` per recipient/wedding/logical period; `(recipient,readAt,createdAt)`. |
 | `adminApprovals` | `(weddingId,status,expiresAt)` and conflict-prevention indexes. |
 
-Use a short MongoDB transaction for multi-document operations that must succeed together (for example, payment + allocation + audit, or dual-admin approval + wedding state). Implement retries for transient transaction errors, but **never** retry blindly without idempotency. Test transactions against a replica-set-capable isolated test database. Cache and reuse Mongoose connections within Vercel function lifetimes. Do not rely on MongoDB TTL deletion for authorization expiry decisions.
+Use a short MongoDB transaction for multi-document operations that must succeed together (for example, payment + allocation + audit, or wedding soft deletion + audit record). Implement retries for transient transaction errors, but **never** retry blindly without idempotency. Test transactions against a replica-set-capable isolated test database. Cache and reuse Mongoose connections within Vercel function lifetimes. Do not rely on MongoDB TTL deletion for authorization expiry decisions.
 
 ## 7.6 Atlas environments and access
 
@@ -460,7 +462,8 @@ Use separate local/dev, automated test, preview and online POC credentials. At m
 | Guest auth | `POST /guest-auth/request-otp`, `/guest-auth/verify-otp`, `/guest-auth/logout` | Invitation/mobile binding and rate limits |
 | Wedding | `POST /weddings`, `GET/PATCH /weddings/:id`, `POST /weddings/:id/archive` | Membership + admin |
 | Membership | `GET /weddings/:id/members`, `POST /weddings/:id/invites`, `PATCH /weddings/:id/members/:memberId` | Admin / dual approval as applicable |
-| Approvals | `POST /weddings/:id/admin-approvals`, `POST /.../:approvalId/approve`, `/reject` | Distinct equal admins |
+| Admin removal approvals | `POST /weddings/:id/admin-approvals`, `POST /.../:approvalId/approve`, `/reject` | Distinct equal admins |
+| Wedding deletion | `DELETE /weddings/:id` | Either active wedding admin with explicit confirmation |
 | Dashboard | `GET /weddings/:id/dashboard` | Authorized membership |
 | Expenses | `GET/POST /weddings/:id/expenses`, `GET/PATCH /.../expenses/:expenseId` | Expense permission |
 | Payments | `POST /weddings/:id/expenses/:expenseId/payments`, `POST /.../payments/:paymentId/reverse` | Expense payment permission |
@@ -586,7 +589,7 @@ Recommended `eventKey` structure: `weddingId:recipient:type:sourceId:localDate:r
 | Financial corruption / duplicate payment | Integer amounts, transactions, unique idempotency keys, audit/reversal records. |
 | Cross-wedding data leakage | Tenant-aware query helpers + compound indexes + integration tests. |
 | Excel/CSV formula injection | Escape text beginning with spreadsheet formula operators before export. |
-| Accidental admin removal/deletion | Dual distinct admin approval, revalidation, soft delete and audit trail. |
+| Accidental admin removal or wedding deletion | Two-admin approval for removal. Explicit confirmation, soft deletion, and audit trail for weddings. |
 | Secrets exposed in logs/build | Environment management, secret scanning, log redaction, no credentials in client bundles. |
 
 ## 12.2 Audit event design
