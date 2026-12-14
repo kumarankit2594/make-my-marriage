@@ -23,7 +23,7 @@ The scaffold and original homepage are on `dev` in commits `49b0514` and `002189
 - Local production QA passed for family sign-in, workspace creation and reopening, access restrictions, deletion confirmation and cancellation, and retry after a network failure. Lint, type checking, the production build, and all 11 [integration tests](../tests/workspace.integration.test.ts) passed.
 - Both P2 review findings are fixed in `f63a7b4`. A valid 150-character unbroken title stayed inside its card at 320, 375, 768, and 1440 px in Chrome. MongoDB deletion audit entries recorded the before and after status for weddings in planning, active, and archived states.
 - The Edit Wedding release and session-aware homepage passed lint, type checking, the production build, and all 13 [integration tests](../tests/workspace.integration.test.ts). Local QA covered saving, cancellation, stale edits, and cross-wedding access. It also verified all four homepage links before sign-in, with an active session, after sign-out, and after expiry.
-- The validated changes are committed on local `dev`. Pushing to GitHub still requires authentication. Hosted preview verification remains pending.
+- The verified workspace and homepage changes are on [GitHub’s dev branch](https://github.com/kumarankit2594/make-my-marriage/tree/dev). Hosted preview verification remains pending.
 
 ## Implementation decisions
 
