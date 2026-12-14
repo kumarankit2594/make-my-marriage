@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { currentSession } from "@/server/http";
 import DashboardPreview from "./dashboard-preview";
 import weddingPhoto from "./wedding-hero.jpg";
 
@@ -65,8 +66,12 @@ function Wordmark() {
   );
 }
 
-function SignInLink({ className }: { className: string }) {
-  return <Link href="/sign-in" className={className}>Family Sign In</Link>;
+function FamilyLink({ signedIn, className }: { signedIn: boolean; className: string }) {
+  return (
+    <Link href={signedIn ? "/weddings" : "/sign-in"} className={className}>
+      {signedIn ? "Go to Your Weddings" : "Family Sign In"}
+    </Link>
+  );
 }
 
 function Notice({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -79,7 +84,9 @@ function Notice({ id, title, children }: { id: string; title: string; children: 
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  const signedIn = Boolean(await currentSession());
+
   return (
     <>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-20 focus:rounded-lg focus:bg-white focus:p-3">
@@ -95,7 +102,7 @@ export default function Home() {
           </nav>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-3">
             <button type="button" popoverTarget="guest-portal" aria-haspopup="dialog" className="min-h-11 rounded-lg px-2 text-sm font-semibold text-teal hover:bg-sage">Guest Portal</button>
-            <SignInLink className="primary-action min-h-11 px-3 sm:px-4" />
+            <FamilyLink signedIn={signedIn} className="primary-action min-h-11 px-3 sm:px-4" />
           </div>
         </div>
       </header>
@@ -113,7 +120,7 @@ export default function Home() {
               From managing guests and planning ceremonies to coordinating vendors and tracking expenses, Make My Marriage brings every wedding detail together in one shared workspace.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
-              <SignInLink className="primary-action min-h-12 px-5" />
+              <FamilyLink signedIn={signedIn} className="primary-action min-h-12 px-5" />
               <a href="#features" className="inline-flex min-h-12 items-center justify-center rounded-lg border border-line px-5 text-sm font-semibold text-teal hover:bg-sage">Explore Features</a>
             </div>
             <p className="mt-4 text-sm leading-relaxed text-muted">Invited guests, open the link sent by your hosts.</p>
@@ -235,7 +242,7 @@ export default function Home() {
         <section aria-labelledby="sign-in-cta" className="bg-teal text-white">
           <div className="page-width py-12 text-center sm:py-16">
             <h2 id="sign-in-cta" className="section-heading mx-auto max-w-2xl">Your Beautiful Celebration Starts With Better Planning.</h2>
-            <SignInLink className="mt-6 inline-flex min-h-12 items-center justify-center rounded-lg bg-white px-6 text-sm font-bold text-teal outline-white hover:bg-sage" />
+            <FamilyLink signedIn={signedIn} className="mt-6 inline-flex min-h-12 items-center justify-center rounded-lg bg-white px-6 text-sm font-bold text-teal outline-white hover:bg-sage" />
           </div>
         </section>
       </main>
@@ -246,7 +253,7 @@ export default function Home() {
           <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold text-teal">
             <a href="#features" className="hover:underline">Features</a>
             <a href="#how-it-works" className="hover:underline">How It Works</a>
-            <SignInLink className="hover:underline" />
+            <FamilyLink signedIn={signedIn} className="hover:underline" />
             <button type="button" popoverTarget="guest-portal" aria-haspopup="dialog" className="hover:underline">Guest help</button>
           </nav>
         </div>

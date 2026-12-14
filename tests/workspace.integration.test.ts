@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { authModels } from "@/modules/auth/models";
 import { bootstrapInput, csrfToken, loginInput, provisionWeddingCreator, readSession, revokeSession, signIn, validCsrfToken } from "@/modules/auth/service";
 import { weddingModels } from "@/modules/weddings/models";
-import { createWedding, deleteWedding, getWedding, listWeddings, weddingInput, WeddingSetupConflict } from "@/modules/weddings/service";
+import { createWedding, deleteWedding, getWedding, listWeddings, updateWedding, weddingIfMatch, weddingInput, WeddingSetupConflict, weddingUpdateInput } from "@/modules/weddings/service";
 import { readDatabaseConfig } from "@/server/database/config";
 import { connectDatabase } from "@/server/database/connection";
 import { prepareDatabase } from "@/server/database/indexes";
@@ -200,6 +200,76 @@ describe("Family workspace", () => {
     }
     expect(await Wedding.countDocuments({ createdBy: actor._id, setupRequestId: requestId })).toBe(0);
     expect(await Membership.countDocuments({ userId: actor._id })).toBe(membershipCount);
+  });
+
+  it("validates wedding edits and strong version tags", () => {
+    expect(weddingUpdateInput.safeParse({}).success).toBe(false);
+    expect(weddingUpdateInput.safeParse({ couple: {} }).success).toBe(false);
+    expect(weddingUpdateInput.safeParse({ couple: { brideName: "" } }).success).toBe(false);
+    expect(weddingUpdateInput.safeParse({ title: "Updated", timeZone: "UTC" }).success).toBe(false);
+    expect(weddingUpdateInput.safeParse({ primaryDateAt: "2027-02-30T18:30:00Z" }).success).toBe(false);
+    expect(weddingIfMatch.parse('"v2"')).toBe(2);
+    for (const tag of ['W/"v2"', '"v0"', '"v2", "v3"', "*"]) {
+      expect(weddingIfMatch.safeParse(tag).success).toBe(false);
+    }
+  });
+
+  it("updates the same wedding for either admin and protects it from stale, unauthorized, archived and deleted edits", async () => {
+    const { actor } = await authenticate(creator);
+    const { actor: counterpart } = await authenticate(other);
+    const id = (await createWedding(actor, weddingInput.parse({
+      title: "Original wedding", brideName: "Original Bride", groomName: "Original Groom",
+      primaryDate: "2027-08-21", side: "bride",
+    }), randomUUID()))!;
+    const { AuditLog, Membership, Wedding } = weddingModels(await connectDatabase());
+    const changes = weddingUpdateInput.parse({
+      title: "Updated wedding",
+      couple: { brideName: "Updated Bride" },
+      primaryDateAt: "2027-08-22T18:30:00.000Z",
+    });
+
+    expect(await updateWedding(counterpart._id, id, 1, changes)).toEqual({ status: "notFound" });
+    const membership = await Membership.create({
+      weddingId: id, userId: counterpart._id, role: "organizer", side: "groom",
+      status: "active", permissions: ["wedding:read"], joinedAt: new Date(),
+    });
+    expect(await updateWedding(counterpart._id, id, 1, changes)).toEqual({ status: "notFound" });
+    await Membership.updateOne({ _id: membership._id }, { role: "admin" });
+
+    const auditWrite = vi.spyOn(AuditLog, "create").mockRejectedValueOnce(new Error("Synthetic edit audit failure"));
+    try {
+      await expect(updateWedding(counterpart._id, id, 1, changes)).rejects.toThrow("Synthetic edit audit failure");
+    } finally {
+      auditWrite.mockRestore();
+    }
+    expect(await getWedding(actor._id, id)).toMatchObject({ title: "Original wedding", version: 1 });
+
+    expect(await updateWedding(counterpart._id, id, 1, changes)).toEqual({ status: "saved", version: 2 });
+    expect(await updateWedding(actor._id, id, 1, { title: "Stale wedding" })).toEqual({ status: "stale" });
+    expect(await updateWedding(actor._id, id, 2, changes)).toEqual({ status: "saved", version: 2 });
+    expect(await getWedding(actor._id, id)).toMatchObject({
+      id, title: "Updated wedding", version: 2, timeZone: "Asia/Kolkata",
+      couple: { brideName: "Updated Bride", groomName: "Original Groom" },
+      primaryDateAt: new Date("2027-08-22T18:30:00.000Z"),
+    });
+    expect(await listWeddings(actor._id)).toContainEqual(expect.objectContaining({ id, title: "Updated wedding" }));
+    const [audit, ...otherAudits] = await AuditLog.find({ weddingId: id, action: "wedding.updated" }).lean();
+    expect(otherAudits).toHaveLength(0);
+    expect(audit).toMatchObject({
+      actorId: counterpart._id,
+      changesSummary: { changedFields: ["title", "couple.brideName", "primaryDateAt"] },
+    });
+
+    const edits = await Promise.all([
+      updateWedding(actor._id, id, 2, { couple: { groomName: "First correction" } }),
+      updateWedding(counterpart._id, id, 2, { couple: { groomName: "Second correction" } }),
+    ]);
+    expect(edits.map(edit => edit.status).sort()).toEqual(["saved", "stale"]);
+
+    await Wedding.updateOne({ _id: id }, { status: "archived" });
+    expect(await updateWedding(actor._id, id, 3, changes)).toEqual({ status: "archived" });
+    expect(await deleteWedding(actor._id, id)).toBe(true);
+    expect(await updateWedding(actor._id, id, 4, changes)).toEqual({ status: "notFound" });
   });
 
   it("stores hashed session tokens and rejects expired sessions immediately", async () => {

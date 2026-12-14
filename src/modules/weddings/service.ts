@@ -3,15 +3,33 @@ import { createHash } from "node:crypto";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { connectDatabase } from "@/server/database/connection";
+import { indiaWeddingDateAt } from "./dates";
 import { weddingModels } from "./models";
 
+const titleInput = z.string().trim().min(2).max(150);
+const nameInput = z.string().trim().min(1).max(120);
+
 export const weddingInput = z.strictObject({
-  title: z.string().trim().min(2).max(150),
-  brideName: z.string().trim().min(1).max(120),
-  groomName: z.string().trim().min(1).max(120),
+  title: titleInput,
+  brideName: nameInput,
+  groomName: nameInput,
   primaryDate: z.iso.date(),
   side: z.enum(["bride", "groom"]),
 });
+
+const coupleUpdateInput = z.strictObject({
+  brideName: nameInput.optional(),
+  groomName: nameInput.optional(),
+}).refine(couple => Object.keys(couple).length > 0);
+
+export const weddingUpdateInput = z.strictObject({
+  title: titleInput.optional(),
+  couple: coupleUpdateInput.optional(),
+  primaryDateAt: z.iso.datetime().transform(value => new Date(value)).pipe(z.date()).optional(),
+}).refine(input => Object.keys(input).length > 0);
+
+export const weddingIfMatch = z.string().regex(/^"v[1-9]\d*"$/)
+  .transform(value => Number(value.slice(2, -1))).pipe(z.int().positive());
 
 export const weddingRequestId = z.uuid();
 export const weddingDeletionInput = z.strictObject({ confirm: z.literal(true) });
@@ -26,6 +44,7 @@ type WeddingDetails = {
   primaryDateAt: Date;
   timeZone: string;
   status: string;
+  version: number;
 };
 
 export async function createWedding(
@@ -56,7 +75,7 @@ export async function createWedding(
         setupRequestDigest,
         title: input.title,
         couple: { brideName: input.brideName, groomName: input.groomName },
-        primaryDateAt: new Date(`${input.primaryDate}T00:00:00+05:30`),
+        primaryDateAt: indiaWeddingDateAt(input.primaryDate),
         timeZone: "Asia/Kolkata",
         status: "planning",
       }], { session: transaction });
@@ -123,6 +142,7 @@ async function readWeddings(userId: Types.ObjectId, weddingId?: Types.ObjectId) 
         primaryDateAt: "$wedding.primaryDateAt",
         timeZone: "$wedding.timeZone",
         status: "$wedding.status",
+        version: { $ifNull: ["$wedding.version", 1] },
         role: 1,
         side: 1,
       },
@@ -141,6 +161,67 @@ export async function getWedding(userId: Types.ObjectId, id: string) {
   if (!weddingIdInput.safeParse(id).success) return null;
   const [wedding] = await readWeddings(userId, new Types.ObjectId(id));
   return wedding ?? null;
+}
+
+type WeddingUpdateResult =
+  | { status: "saved"; version: number }
+  | { status: "notFound" | "archived" | "stale" };
+
+export async function updateWedding(
+  userId: Types.ObjectId,
+  id: string,
+  version: number,
+  input: z.infer<typeof weddingUpdateInput>,
+): Promise<WeddingUpdateResult> {
+  if (!weddingIdInput.safeParse(id).success) return { status: "notFound" };
+  const weddingId = new Types.ObjectId(id);
+  const connection = await connectDatabase();
+  const { Wedding, Membership, AuditLog } = weddingModels(connection);
+
+  return connection.transaction(async transaction => {
+    const admin = { weddingId, userId, role: "admin", status: "active" } as const;
+    const membership = await Membership.findOne(admin).select("_id").session(transaction).lean();
+    if (!membership) return { status: "notFound" };
+
+    const wedding = await Wedding.findOne({ _id: weddingId, deletedAt: null, status: { $ne: "deletionPending" } })
+      .session(transaction).lean();
+    if (!wedding) return { status: "notFound" };
+    if (wedding.status === "archived") return { status: "archived" };
+    if ((wedding.version ?? 1) !== version) return { status: "stale" };
+
+    const changes: Record<string, string | Date> = {};
+    if (input.title !== undefined && input.title !== wedding.title) changes.title = input.title;
+    const { brideName, groomName } = input.couple ?? {};
+    if (brideName !== undefined && brideName !== wedding.couple?.brideName) changes["couple.brideName"] = brideName;
+    if (groomName !== undefined && groomName !== wedding.couple?.groomName) changes["couple.groomName"] = groomName;
+    if (input.primaryDateAt && input.primaryDateAt.getTime() !== wedding.primaryDateAt.getTime()) {
+      changes.primaryDateAt = input.primaryDateAt;
+    }
+    const changedFields = Object.keys(changes);
+    if (!changedFields.length) return { status: "saved", version };
+
+    // A concurrent membership revocation must conflict with the edit.
+    const grant = await Membership.updateOne(admin, { $inc: { version: 1 } }, {
+      session: transaction,
+      timestamps: false,
+    });
+    if (!grant.matchedCount) return { status: "notFound" };
+
+    const nextVersion = version + 1;
+    await Wedding.updateOne({ _id: weddingId }, { $set: { ...changes, version: nextVersion } }, { session: transaction });
+    await AuditLog.create([{
+      weddingId,
+      actorType: "user",
+      actorId: userId,
+      actorRole: "admin",
+      action: "wedding.updated",
+      entityType: "wedding",
+      entityId: weddingId,
+      occurredAt: new Date(),
+      changesSummary: { changedFields },
+    }], { session: transaction });
+    return { status: "saved", version: nextVersion };
+  });
 }
 
 export async function deleteWedding(userId: Types.ObjectId, id: string) {

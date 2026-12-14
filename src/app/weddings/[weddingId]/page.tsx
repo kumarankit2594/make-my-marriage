@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { csrfToken } from "@/modules/auth/service";
 import { getWedding } from "@/modules/weddings/service";
@@ -12,7 +13,8 @@ export default async function WeddingPage({ params, searchParams }: PageProps<"/
   const { weddingId } = await params;
   const wedding = await getWedding(session.user._id, weddingId);
   if (!wedding) notFound();
-  const { created } = await searchParams;
+  const { created, updated } = await searchParams;
+  const notice = updated === "1" ? "updated" : created === "1" ? "created" : null;
   const csrf = csrfToken(session.token);
   const weddingDate = formatWeddingDate(wedding.primaryDateAt, wedding.timeZone);
 
@@ -20,8 +22,10 @@ export default async function WeddingPage({ params, searchParams }: PageProps<"/
     <WeddingShell displayName={session.user.displayName} csrf={csrf}>
       <main className="page-width flex w-full flex-1 flex-col pt-4 pb-10">
         <div className="self-start"><BackToWeddings /></div>
-        {created === "1" && (
-          <div className="mx-auto mt-2 w-full max-w-3xl"><WorkspaceNotice flag="created" message="Your wedding workspace is ready." /></div>
+        {notice && (
+          <div className="mx-auto mt-2 w-full max-w-3xl">
+            <WorkspaceNotice flag={notice} message={notice === "updated" ? "Wedding details updated." : "Your wedding workspace is ready."} />
+          </div>
         )}
         <div className="flex flex-1 items-center justify-center py-10">
           <section className="flex w-full max-w-3xl min-w-0 flex-col items-center rounded-xl border border-line bg-white px-6 py-14 text-center sm:py-16" aria-labelledby="wedding-heading">
@@ -34,6 +38,11 @@ export default async function WeddingPage({ params, searchParams }: PageProps<"/
               <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Wedding date</dt>
               <dd className="mt-1 font-display text-2xl text-teal">{weddingDate}</dd>
             </dl>
+            {wedding.role === "admin" && wedding.status !== "archived" && (
+              <Link href={`/weddings/${wedding.id}/edit`} className="mt-8 inline-flex min-h-11 items-center rounded-lg border border-line px-5 text-sm font-semibold text-teal hover:bg-sage">
+                Edit wedding
+              </Link>
+            )}
             {wedding.role === "admin" && (
               <div className="mt-8">
                 <DeleteWorkspace id={wedding.id} title={wedding.title} date={weddingDate} csrf={csrf} />

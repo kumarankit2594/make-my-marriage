@@ -258,6 +258,8 @@ Success sets a guest-only secure cookie and returns the guest's authorized invit
 
 **Contract notes.** Both active admins use the same capability set; `createdBy` is not a special superior role. Membership updates never silently escalate an organizer to admin. Archival and sensitive deletion are separate flows.
 
+The first Edit Wedding release supports `title`, either name within `couple`, and `primaryDateAt` on PATCH, for active wedding admins. Wedding GET and PATCH return `ETag: "vN"`. Send that version in `If-Match` when editing. Archived weddings are read-only and return `409`. Organizer editing and the remaining fields are deferred.
+
 ### 5.2 Two-admin sensitive approvals (SE)
 
 | Method + path (relative to `/api/v1`) | Behavior | Access |

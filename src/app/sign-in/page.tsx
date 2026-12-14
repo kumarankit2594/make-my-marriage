@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { currentSession } from "@/server/http";
 import { WorkspaceForm } from "../workspace-form";
 import { LoginIcon } from "./icons";
 import { PasswordInput } from "./password-input";
@@ -15,7 +17,9 @@ const notoSerif = localFont({
 
 export const metadata: Metadata = { title: "Family Sign In | Make My Marriage" };
 
-export default function SignInPage() {
+export default async function SignInPage() {
+  if (await currentSession()) redirect("/weddings");
+
   return (
     <div className={`${notoSerif.variable} min-h-screen bg-[#f7f9ff]`}>
       <header className="border-b border-ink/5 shadow-xs">

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export function WorkspaceNotice({ flag, message }: { flag: "created" | "deleted"; message: string }) {
+export function WorkspaceNotice({ flag, message }: { flag: "created" | "deleted" | "updated"; message: string }) {
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
