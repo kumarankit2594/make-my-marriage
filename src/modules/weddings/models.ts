@@ -12,6 +12,7 @@ const weddingSchema = new Schema({
   status: { type: String, enum: ["planning", "active", "completed", "archived", "deletionPending"], required: true },
   deletedAt: Date,
   version: { type: Number, default: 1 },
+  membershipVersion: { type: Number, default: 0 },
   createdBy: { type: Schema.Types.ObjectId, required: true },
   setupRequestId: { type: String, required: true },
   setupRequestDigest: { type: String, required: true },
@@ -26,10 +27,35 @@ const membershipSchema = new Schema({
   status: { type: String, enum: ["invited", "active", "suspended", "removed"], required: true },
   permissions: { type: [String], default: [] },
   joinedAt: { type: Date, required: true },
+  removal: {
+    requestId: Schema.Types.ObjectId,
+    requesterMembershipId: Schema.Types.ObjectId,
+    expiresAt: Date,
+  },
   version: { type: Number, default: 1 },
 }, { collection: "weddingMemberships", timestamps: true });
 membershipSchema.index({ weddingId: 1, userId: 1 }, { unique: true });
 membershipSchema.index({ userId: 1, status: 1 });
+
+const membershipInviteSchema = new Schema({
+  weddingId: { type: Schema.Types.ObjectId, required: true },
+  emailNormalized: { type: String, required: true },
+  intendedRole: { type: String, enum: ["admin", "organizer"], required: true },
+  side: { type: String, enum: ["bride", "groom", "both"], required: true },
+  tokenDigest: { type: String, required: true, unique: true },
+  invitedBy: { type: Schema.Types.ObjectId, required: true },
+  status: { type: String, enum: ["pending", "accepted", "revoked", "deliveryFailed"], required: true },
+  expiresAt: { type: Date, required: true },
+  acceptedAt: Date,
+}, { collection: "membershipInvites", timestamps: true });
+membershipInviteSchema.index({ weddingId: 1, createdAt: -1 });
+membershipInviteSchema.index({ weddingId: 1, status: 1, expiresAt: 1 });
+membershipInviteSchema.index({ createdAt: -1 });
+
+const invitationDeliveryLockSchema = new Schema({
+  _id: { type: String, required: true },
+  version: { type: Number, required: true },
+}, { collection: "invitationDeliveryLocks" });
 
 const auditLogSchema = new Schema({
   weddingId: { type: Schema.Types.ObjectId, required: true },
@@ -58,6 +84,8 @@ export function weddingModels(connection: Connection) {
   return {
     Wedding: (connection.models.Wedding ?? connection.model("Wedding", weddingSchema)) as Model<InferSchemaType<typeof weddingSchema>>,
     Membership: (connection.models.Membership ?? connection.model("Membership", membershipSchema)) as Model<InferSchemaType<typeof membershipSchema>>,
+    Invite: (connection.models.MembershipInvite ?? connection.model("MembershipInvite", membershipInviteSchema)) as Model<InferSchemaType<typeof membershipInviteSchema>>,
+    InvitationDeliveryLock: (connection.models.InvitationDeliveryLock ?? connection.model("InvitationDeliveryLock", invitationDeliveryLockSchema)) as Model<InferSchemaType<typeof invitationDeliveryLockSchema>>,
     AuditLog: (connection.models.AuditLog ?? connection.model("AuditLog", auditLogSchema)) as Model<InferSchemaType<typeof auditLogSchema>>,
   };
 }

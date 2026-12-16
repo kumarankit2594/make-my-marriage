@@ -25,6 +25,28 @@ For a hosted preview, connect the repository to a protected Vercel project. Set 
 
 Expose Vercel system environment variables so sign-in can apply both the per-account limit and a limit based on the [Vercel client IP header](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for). Direct local development uses per-account throttling. Run `npm run db:prepare` for existing environments to install the wedding creation audit indexes.
 
+### Family invitation email
+
+For Gmail testing, enable 2-Step Verification and create a [Google app password](https://support.google.com/accounts/answer/185833) for the sender. Set `GMAIL_USER` and `GMAIL_APP_PASSWORD` in your private `.env.local` and restart the server. Gmail takes precedence when configured. Existing Resend deployments can keep using `RESEND_API_KEY` and `WEDDING_INVITE_FROM`.
+
+Run `npm run db:prepare` for the invitation indexes. Check that `APP_BASE_URL` matches the site you open. A localhost link only works on the machine running the app. Use a reachable HTTPS origin for recipients on other devices.
+
+### Invitation limits
+
+Sends and resends share the same allowances.
+
+| Scope | Limit |
+| --- | --- |
+| Deliveries to one email within one wedding | 5 in a rolling window |
+| Deliveries across one wedding | 30 in a rolling window |
+| Send and resend requests per signed-in account across weddings | 60 per fixed window |
+| Combined preview and acceptance requests per trusted Vercel client IP | 120 per fixed window |
+| Deliveries across all accounts and weddings in one database | 100 per rolling 24 hours by default |
+
+The first four limits use 15-minute windows. Set `WEDDING_INVITE_DAILY_LIMIT` to a positive integer to configure the shared 24-hour allowance for the sender. Deployments with separate databases count deliveries independently. Run `npm run db:prepare` to install the shared quota index and collection.
+
+Delivery limits include failed deliveries. A rate-limited resend leaves the current link unchanged. The API returns HTTP 429 with a Retry-After header in seconds. The source IP check runs only on Vercel. Local development still enforces account, wedding, and shared delivery limits.
+
 ## Checks
 
 ```bash

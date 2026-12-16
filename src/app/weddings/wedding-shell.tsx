@@ -2,14 +2,21 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { WorkspaceForm } from "../workspace-form";
 
+export function MemberAvatar({ displayName }: { displayName: string }) {
+  const initials = displayName.trim().split(/\s+/).slice(0, 2)
+    .map(part => [...part][0]).join("").toLocaleUpperCase("en-IN");
+  return (
+    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-sage text-xs font-semibold text-teal">
+      {initials}
+    </span>
+  );
+}
+
 export function WeddingShell({ displayName, csrf, children }: {
   displayName: string;
   csrf: string;
   children: ReactNode;
 }) {
-  const initials = displayName.trim().split(/\s+/).slice(0, 2)
-    .map(part => [...part][0]).join("").toLocaleUpperCase("en-IN");
-
   return (
     <div className="flex min-h-dvh flex-col bg-[#f4f7fc]">
       <header className="border-b border-line">
@@ -18,9 +25,7 @@ export function WeddingShell({ displayName, csrf, children }: {
             Make My Marriage
           </Link>
           <div className="flex min-w-0 items-center gap-3 sm:gap-5">
-            <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-sage text-xs font-semibold text-teal">
-              {initials}
-            </span>
+            <MemberAvatar displayName={displayName} />
             <span className="min-w-0 text-sm font-semibold break-words">{displayName}</span>
             <div className="shrink-0 border-l border-line pl-2 sm:pl-4">
               <WorkspaceForm kind="signOut" csrf={csrf} submitClassName="bg-transparent text-muted hover:bg-sage hover:text-teal" />

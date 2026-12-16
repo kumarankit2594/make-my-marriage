@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { argon2id, hash, verify } from "argon2";
+import type { ClientSession } from "mongoose";
 import { z } from "zod";
 import { connectDatabase } from "@/server/database/connection";
 import { authModels } from "./models";
@@ -33,19 +34,19 @@ function isDuplicateKey(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && error.code === 11000;
 }
 
-async function createWeddingCreator(input: z.infer<typeof bootstrapInput>) {
+async function createFamilyAccount(input: z.infer<typeof bootstrapInput>, canCreateWedding: boolean, session?: ClientSession) {
   const { User } = authModels(await connectDatabase());
-  return User.create({
+  return new User({
     emailNormalized: input.email,
     displayName: input.displayName,
     passwordHash: await hash(input.password, passwordOptions),
     status: "active",
-    canCreateWedding: true,
-  });
+    canCreateWedding,
+  }).save({ session });
 }
 
 export async function provisionWeddingCreator(input: z.infer<typeof bootstrapInput>) {
-  await createWeddingCreator(input);
+  await createFamilyAccount(input, true);
 }
 
 async function countAttempts(bucket: string, windowStart: number) {
@@ -70,10 +71,16 @@ async function countAttempts(bucket: string, windowStart: number) {
   }
 }
 
-export async function signIn(
-  input: z.infer<typeof loginInput>,
-  { previousToken, sourceIp }: { previousToken?: string; sourceIp?: string } = {},
-) {
+export async function invitationRetryAfter(kind: "access" | "send", identity: string) {
+  const windowStart = Math.floor(Date.now() / attemptWindowMs) * attemptWindowMs;
+  const attempts = await countAttempts(`invitation:${kind}:${digest(identity)}`, windowStart);
+  if (attempts <= (kind === "send" ? 60 : 120)) return 0;
+  return Math.max(1, Math.ceil((windowStart + attemptWindowMs - Date.now()) / 1000));
+}
+
+type SignInInput = z.infer<typeof loginInput>;
+
+async function signInRejection(input: SignInInput, sourceIp?: string) {
   if (input.createIfMissing && !newPassword.safeParse(input.password).success) {
     return { status: "passwordTooShort" } as const;
   }
@@ -84,19 +91,51 @@ export async function signIn(
     const retryAfter = Math.max(1, Math.ceil((windowStart + attemptWindowMs - Date.now()) / 1_000));
     return { status: "throttled", retryAfter } as const;
   }
+}
 
+export async function signIn(input: SignInInput, { previousToken, sourceIp }: {
+  previousToken?: string;
+  sourceIp?: string;
+} = {}) {
+  const rejection = await signInRejection(input, sourceIp);
+  if (rejection) return rejection;
+  return authenticateCredentials(input, { previousToken });
+}
+
+export async function signInWithInvitation(
+  input: SignInInput,
+  { displayName, sourceIp }: { displayName?: string; sourceIp?: string },
+  grantAccess: (userId: string, session: ClientSession) => Promise<string>,
+) {
+  // Charge the HTTP attempt once, before MongoDB can retry the transaction.
+  const rejection = await signInRejection(input, sourceIp);
+  if (rejection) return rejection;
+  const connection = await connectDatabase();
+  return connection.transaction(async session => {
+    const result = await authenticateCredentials(input, { invitation: { session, displayName } });
+    if (result.status !== "authenticated") return result;
+    return { ...result, weddingId: await grantAccess(result.user.id, session) };
+  });
+}
+
+async function authenticateCredentials(input: SignInInput, { previousToken, invitation }: {
+  previousToken?: string;
+  invitation?: { session: ClientSession; displayName?: string };
+}) {
   const { User, Session } = authModels(await connectDatabase());
-  const findUser = () => User.findOne({ emailNormalized: input.email }).select("+passwordHash").lean();
+  const session = invitation?.session;
+  const findUser = () => User.findOne({ emailNormalized: input.email }).select("+passwordHash").session(session ?? null).lean();
   let user = await findUser();
   if (!user && input.createIfMissing) {
     try {
-      user = (await createWeddingCreator({
+      user = (await createFamilyAccount({
         email: input.email,
-        displayName: input.email.split("@")[0].slice(0, 120),
+        displayName: invitation?.displayName ?? input.email.split("@")[0].slice(0, 120),
         password: input.password,
-      })).toObject();
+      }, !invitation, session)).toObject();
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
+      if (session) throw error;
       // Another request created the account. Authenticate against its saved password.
       user = await findUser();
     }
@@ -111,9 +150,14 @@ export async function signIn(
   await revokeSession(previousToken);
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + sessionLifetimeMs);
-  await Session.create({
+  const login = await new Session({
     tokenHash: digest(token), userId: activeUser._id, principalType: "user", expiresAt,
-  });
+  }).save({ session });
+  // An invitation-only account can disappear while its password is being verified.
+  if (!session && !activeUser.canCreateWedding && !await User.exists({ _id: activeUser._id, status: "active" })) {
+    await Session.deleteOne({ _id: login._id });
+    return { status: "invalid" } as const;
+  }
   return {
     status: "authenticated",
     token,
